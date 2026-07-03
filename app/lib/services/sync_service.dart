@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
-import 'package:web_socket_channel/web_socket_channel.dart';
+import 'dart:io' show HttpServer, InternetAddress, WebSocket, WebSocketTransformer;
+
 import '../utils/constants.dart';
 import '../models/bookmark.dart';
 import '../models/platform.dart';
@@ -88,9 +89,10 @@ class SyncRequest {
 
 class SyncService {
   static SyncService? _instance;
-  WebSocketChannel? _channel;
+  HttpServer? _server;
+  WebSocket? _socket;
   final StreamController<SyncMessage> _messageController = StreamController<SyncMessage>.broadcast();
-  bool _isConnected = false;
+  bool _isRunning = false;
 
   SyncService._();
 
@@ -100,50 +102,58 @@ class SyncService {
   }
 
   Stream<SyncMessage> get messageStream => _messageController.stream;
-  bool get isConnected => _isConnected;
+  bool get isRunning => _isRunning;
 
-  Future<void> connect() async {
-    if (_isConnected) return;
+  Future<void> start() async {
+    if (_isRunning) return;
 
-    try {
-      _channel = WebSocketChannel.connect(
-        Uri.parse('ws://localhost:${AppConstants.syncPort}'),
-      );
+    _server = await HttpServer.bind(
+      InternetAddress.loopbackIPv4,
+      AppConstants.syncPort,
+    );
 
-      _channel!.stream.listen(
-        (data) {
-          final message = SyncMessage.fromJson(jsonDecode(data));
-          _messageController.add(message);
-        },
-        onError: (error) {
-          _isConnected = false;
-          _messageController.add(SyncMessage(
-            type: SyncMessageType.error,
-            error: error.toString(),
-          ));
-        },
-        onDone: () {
-          _isConnected = false;
-        },
-      );
+    _isRunning = true;
 
-      _isConnected = true;
-    } catch (e) {
-      _isConnected = false;
-      rethrow;
-    }
+    _server!.listen((request) {
+      if (request.uri.path == '/') {
+        WebSocketTransformer.upgrade(request).then((ws) {
+          _socket = ws;
+          ws.listen(
+            (data) {
+              final message = SyncMessage.fromJson(jsonDecode(data));
+              _messageController.add(message);
+              if (message.type == SyncMessageType.syncBookmarks && message.bookmarks != null) {
+                syncBookmarks(message.bookmarks!);
+              }
+            },
+            onError: (error) {
+              _messageController.add(SyncMessage(
+                type: SyncMessageType.error,
+                error: error.toString(),
+              ));
+            },
+            onDone: () {
+              _socket = null;
+            },
+          );
+        }).catchError((e) {
+          request.response.statusCode = 400;
+          request.response.write('WebSocket upgrade failed');
+          request.response.close();
+        });
+      } else {
+        request.response.statusCode = 404;
+        request.response.close();
+      }
+    });
   }
 
-  void disconnect() {
-    _channel?.sink.close();
-    _isConnected = false;
-  }
-
-  void sendRequest(SyncRequest request) {
-    if (!_isConnected) {
-      throw StateError('WebSocket未连接');
-    }
-    _channel!.sink.add(jsonEncode(request.toJson()));
+  void stop() {
+    _socket?.close();
+    _server?.close(force: true);
+    _server = null;
+    _socket = null;
+    _isRunning = false;
   }
 
   Future<void> syncBookmarks(List<Bookmark> bookmarks) async {
@@ -154,7 +164,7 @@ class SyncService {
   }
 
   void dispose() {
-    disconnect();
+    stop();
     _messageController.close();
     _instance = null;
   }

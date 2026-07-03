@@ -1,11 +1,21 @@
+import 'dart:io' show Platform;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
 import 'screens/home_screen.dart';
 import 'screens/bookmarks_screen.dart';
 import 'screens/tags_screen.dart';
+import 'services/sync_service.dart';
 import 'utils/constants.dart';
 
 void main() {
+  if (Platform.isWindows || Platform.isLinux || Platform.isMacOS) {
+    sqfliteFfiInit();
+    databaseFactory = databaseFactoryFfi;
+  }
+  SyncService.instance.start();
   runApp(const ProviderScope(child: MyApp()));
 }
 
