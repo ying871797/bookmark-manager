@@ -1,67 +1,104 @@
-// 后台服务脚本 - Manifest V3 service worker（无状态架构）
+// 后台服务脚本 - Manifest V3 service worker
 
-// 连接到Flutter应用的WebSocket服务器
-function connectToApp(timeout = 2000) {
+// 此函数会被注入到页面中运行，通过 args 传入 platform
+function extractPageBookmarks(platform) {
+  const bookmarks = [];
+  const now = new Date().toISOString();
+
+  function hashUrl(url) {
+    let h = 0;
+    for (let i = 0; i < url.length; i++) { const c = url.charCodeAt(i); h = ((h << 5) - h) + c; h |= 0; }
+    return platform + '_' + Math.abs(h).toString(36);
+  }
+
+  if (platform === 'zhihu') {
+    document.querySelectorAll('.CollectionItem, .List-item').forEach(item => {
+      const titleEl = item.querySelector('.ContentItem-title a, h2 a');
+      const title = titleEl?.textContent?.trim();
+      const url = titleEl?.href;
+      if (!title || !url) return;
+      const descEl = item.querySelector('.RichContent-inner, .content');
+      const imgEl = item.querySelector('img');
+      bookmarks.push({
+        id: hashUrl(url), title, url,
+        description: descEl?.textContent?.trim()?.substring(0, 200) || '',
+        thumbnail: imgEl?.src || '',
+        platform, createdAt: now
+      });
+    });
+  } else if (platform === 'bilibili') {
+    document.querySelectorAll('.small-item, .video-item, .fav-item').forEach(item => {
+      const titleEl = item.querySelector('.title, .video-title, a[title]');
+      const title = titleEl?.textContent?.trim() || titleEl?.getAttribute('title') || '';
+      const linkEl = item.querySelector('a[href*="/video/"], a[href*="/bangumi/"]');
+      const url = linkEl?.href;
+      if (!title || !url) return;
+      const authorEl = item.querySelector('.up-name, .author');
+      const author = authorEl?.textContent?.trim() || '';
+      const imgEl = item.querySelector('img');
+      const playEl = item.querySelector('.play-text, .view-text');
+      bookmarks.push({
+        id: hashUrl(url),
+        title: author ? title + ' - ' + author : title, url,
+        description: playEl ? '播放量: ' + (playEl.textContent?.trim() || '') : '',
+        thumbnail: imgEl?.src || '',
+        platform, createdAt: now
+      });
+    });
+  }
+  return bookmarks;
+}
+
+// 连接Flutter应用
+function connectToApp(timeout = 3000) {
   return new Promise((resolve, reject) => {
     let ws;
     try {
       ws = new WebSocket('ws://localhost:8765');
-
-      const timer = setTimeout(() => {
-        ws.close();
-        reject(new Error('连接超时'));
-      }, timeout);
-
-      ws.onopen = () => {
-        clearTimeout(timer);
-        resolve(ws);
-      };
-
-      ws.onerror = () => {
-        clearTimeout(timer);
-        reject(new Error('连接失败'));
-      };
-    } catch (e) {
-      reject(e);
-    }
+      const timer = setTimeout(() => { ws.close(); reject(new Error('连接超时')); }, timeout);
+      ws.onopen = () => { clearTimeout(timer); resolve(ws); };
+      ws.onerror = () => { clearTimeout(timer); reject(new Error('连接失败')); };
+    } catch (e) { reject(e); }
   });
 }
 
-// 从活动标签页提取收藏数据
-async function extractFromTab(tabId) {
-  try {
-    const response = await chrome.tabs.sendMessage(tabId, { action: 'extractBookmarks' });
-    return response?.bookmarks || [];
-  } catch (e) {
-    console.warn('该页面没有已加载的内容脚本，请打开知乎/B站收藏页面');
-    throw new Error('请在知乎或B站收藏页面使用此功能');
-  }
+function detectPlatform(url) {
+  if (!url) return null;
+  if (url.includes('zhihu.com')) return 'zhihu';
+  if (url.includes('bilibili.com')) return 'bilibili';
+  return null;
 }
 
-// 监听来自popup和内容脚本的消息
+async function extractFromTab(tabId, url) {
+  const platform = detectPlatform(url);
+  if (!platform) throw new Error('请在知乎或B站收藏页面使用此功能');
+
+  const results = await chrome.scripting.executeScript({
+    target: { tabId },
+    func: extractPageBookmarks,
+    args: [platform],
+  });
+
+  return results?.[0]?.result || [];
+}
+
+// 监听消息
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   switch (request.action) {
     case 'checkConnection':
       connectToApp()
-        .then((ws) => {
-          ws.close();
-          sendResponse({ connected: true });
-        })
-        .catch(() => {
-          sendResponse({ connected: false });
-        });
+        .then((ws) => { ws.close(); sendResponse({ connected: true }); })
+        .catch(() => sendResponse({ connected: false }));
       break;
 
     case 'startSync':
       (async () => {
         const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-        if (!tab) {
-          sendResponse({ success: false, error: '未找到活动标签页' });
-          return;
-        }
+        if (!tab) { sendResponse({ success: false, error: '未找到活动标签页' }); return; }
+        if (!tab.url) { sendResponse({ success: false, error: '无法获取页面地址' }); return; }
 
         const ws = await connectToApp();
-        const bookmarks = await extractFromTab(tab.id);
+        const bookmarks = await extractFromTab(tab.id, tab.url);
 
         if (bookmarks.length > 0) {
           ws.send(JSON.stringify({
@@ -72,9 +109,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         }
         ws.close();
         sendResponse({ success: true, count: bookmarks.length });
-      })().catch((e) => {
-        sendResponse({ success: false, error: e.message });
-      });
+      })().catch((e) => sendResponse({ success: false, error: e.message }));
       break;
 
     case 'newBookmarks':
@@ -88,19 +123,15 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
           ws.close();
           sendResponse({ success: true });
         })
-        .catch(() => {
-          sendResponse({ success: false, error: '无法连接到收藏夹管理器' });
-        });
+        .catch(() => sendResponse({ success: false, error: '无法连接到收藏夹管理器' }));
       break;
 
     default:
       sendResponse({ error: '未知请求' });
-      break;
   }
-  return true; // 保持通道打开，支持异步响应
+  return true;
 });
 
-// 扩展安装时初始化
 chrome.runtime.onInstalled.addListener(() => {
   console.log('收藏夹同步助手已安装');
 });
