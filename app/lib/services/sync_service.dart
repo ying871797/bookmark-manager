@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io' show HttpServer, InternetAddress, WebSocket, WebSocketTransformer;
 
+import 'package:sqflite/sqflite.dart';
+
 import '../utils/constants.dart';
 import '../models/bookmark.dart';
 import '../models/platform.dart';
@@ -45,6 +47,7 @@ class SyncMessage {
                     description: b['description'],
                     thumbnail: b['thumbnail'],
                     platform: Platform.fromId(b['platform'] ?? 'other'),
+                    createdAt: b['createdAt'] != null ? DateTime.tryParse(b['createdAt'].toString()) : null,
                   ))
               .toList()
           : null,
@@ -144,6 +147,7 @@ class SyncService {
             },
           );
         }).catchError((e) {
+          print('[SyncService] WebSocket upgrade failed: $e');
           request.response.statusCode = 400;
           request.response.write('WebSocket upgrade failed');
           request.response.close();
@@ -164,10 +168,12 @@ class SyncService {
   }
 
   Future<void> syncBookmarks(List<Bookmark> bookmarks) async {
-    final db = DatabaseService.instance;
+    final db = await DatabaseService.instance.database;
+    final batch = db.batch();
     for (final bookmark in bookmarks) {
-      await db.insertBookmark(bookmark);
+      batch.insert('bookmarks', bookmark.toMap(), conflictAlgorithm: ConflictAlgorithm.replace);
     }
+    await batch.commit(noResult: true);
   }
 
   void dispose() {

@@ -5,49 +5,36 @@ class TagChip extends StatelessWidget {
   final Tag tag;
   final VoidCallback? onTap;
   final VoidCallback? onDelete;
-  final bool isSelected;
+  final int count;
 
   const TagChip({
     super.key,
     required this.tag,
     this.onTap,
     this.onDelete,
-    this.isSelected = false,
+    this.count = 0,
   });
-
-  Color _parseColor(String hexColor) {
-    try {
-      return Color(int.parse(hexColor.replaceFirst('#', '0xFF')));
-    } catch (e) {
-      return Colors.blue;
-    }
-  }
 
   @override
   Widget build(BuildContext context) {
-    final color = _parseColor(tag.color);
+    final color = Color(int.parse(tag.color.replaceFirst('#', '0xFF')));
 
-    return FilterChip(
-      label: Text(
-        tag.name,
-        style: TextStyle(
-          color: isSelected ? Colors.white : color,
-          fontWeight: FontWeight.w500,
-        ),
+    return InputChip(
+      avatar: Container(
+        width: 10,
+        height: 10,
+        decoration: BoxDecoration(color: color, shape: BoxShape.circle),
       ),
-      selected: isSelected,
-      selectedColor: color,
-      backgroundColor: color.withOpacity(0.1),
-      checkmarkColor: Colors.white,
-      onSelected: onTap != null ? (_) => onTap!() : null,
-      deleteIcon: onDelete != null
-          ? Icon(
-              Icons.close,
-              size: 18,
-              color: isSelected ? Colors.white : Colors.grey,
-            )
-          : null,
+      label: Text(
+        count > 0 ? '${tag.name} ($count)' : tag.name,
+        style: TextStyle(color: color),
+      ),
+      onPressed: onTap,
       onDeleted: onDelete,
+      deleteIconColor: color,
+      backgroundColor: color.withOpacity(0.1),
+      side: BorderSide(color: color.withOpacity(0.3)),
+      visualDensity: VisualDensity.comfortable,
     );
   }
 }

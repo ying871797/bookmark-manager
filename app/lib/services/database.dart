@@ -186,6 +186,65 @@ class DatabaseService {
     await db.delete('bookmarks', where: 'id = ?', whereArgs: [id]);
   }
 
+  Future<void> markMultipleAsRead(List<String> ids) async {
+    final db = await database;
+    final batch = db.batch();
+    final now = DateTime.now().toIso8601String();
+    for (final id in ids) {
+      batch.update(
+        'bookmarks',
+        {'is_read': 1, 'last_read_at': now},
+        where: 'id = ?',
+        whereArgs: [id],
+      );
+    }
+    await batch.commit(noResult: true);
+  }
+
+  Future<void> toggleMultipleFavorite(List<String> ids) async {
+    final db = await database;
+    final batch = db.batch();
+    for (final id in ids) {
+      final bookmark = await getBookmark(id);
+      if (bookmark != null) {
+        batch.update(
+          'bookmarks',
+          {'is_favorite': bookmark.isFavorite ? 0 : 1},
+          where: 'id = ?',
+          whereArgs: [id],
+        );
+      }
+    }
+    await batch.commit(noResult: true);
+  }
+
+  Future<void> deleteMultipleBookmarks(List<String> ids) async {
+    final db = await database;
+    final batch = db.batch();
+    for (final id in ids) {
+      batch.delete('bookmarks', where: 'id = ?', whereArgs: [id]);
+    }
+    await batch.commit(noResult: true);
+  }
+
+  Future<void> addTagToMultipleBookmarks(List<String> ids, String tagId) async {
+    final db = await database;
+    final batch = db.batch();
+    for (final id in ids) {
+      final bookmark = await getBookmark(id);
+      if (bookmark != null && !bookmark.tagIds.contains(tagId)) {
+        final updated = [...bookmark.tagIds, tagId];
+        batch.update(
+          'bookmarks',
+          {'tag_ids': updated.join(',')},
+          where: 'id = ?',
+          whereArgs: [id],
+        );
+      }
+    }
+    await batch.commit(noResult: true);
+  }
+
   Future<void> close() async {
     final db = await database;
     await db.close();
@@ -193,3 +252,4 @@ class DatabaseService {
     _instance = null;
   }
 }
+

@@ -4,9 +4,21 @@ import 'package:uuid/uuid.dart';
 import '../services/database.dart';
 import '../models/tag.dart';
 import '../widgets/tag_chip.dart';
+import '../main.dart';
 
 final tagsProvider = FutureProvider<List<Tag>>((ref) async {
   return DatabaseService.instance.getAllTags();
+});
+
+final bookmarksByTagProvider = FutureProvider<Map<String, int>>((ref) async {
+  final bookmarks = await DatabaseService.instance.getAllBookmarks();
+  final count = <String, int>{};
+  for (final b in bookmarks) {
+    for (final tagId in b.tagIds) {
+      count[tagId] = (count[tagId] ?? 0) + 1;
+    }
+  }
+  return count;
 });
 
 class TagsScreen extends ConsumerStatefulWidget {
@@ -120,6 +132,7 @@ class _TagsScreenState extends ConsumerState<TagsScreen> {
                 );
                 await DatabaseService.instance.insertTag(tag);
                 ref.invalidate(tagsProvider);
+                ref.invalidate(bookmarksByTagProvider);
                 if (mounted) Navigator.pop(context);
               }
             },
@@ -130,9 +143,16 @@ class _TagsScreenState extends ConsumerState<TagsScreen> {
     );
   }
 
+  void _onTagTap(Tag tag) {
+    ref.read(selectedTagIdProvider.notifier).set(tag.id);
+    ref.read(currentTabIndexProvider.notifier).set(1);
+  }
+
   @override
   Widget build(BuildContext context) {
     final tagsAsync = ref.watch(tagsProvider);
+    final countsAsync = ref.watch(bookmarksByTagProvider);
+    final counts = countsAsync.asData?.value ?? {};
 
     return Scaffold(
       appBar: AppBar(
@@ -173,11 +193,15 @@ class _TagsScreenState extends ConsumerState<TagsScreen> {
               spacing: 8,
               runSpacing: 8,
               children: tags.map((tag) {
+                final count = counts[tag.id] ?? 0;
                 return TagChip(
                   tag: tag,
+                  count: count,
+                  onTap: () => _onTagTap(tag),
                   onDelete: () async {
                     await DatabaseService.instance.deleteTag(tag.id);
                     ref.invalidate(tagsProvider);
+                    ref.invalidate(bookmarksByTagProvider);
                   },
                 );
               }).toList(),
