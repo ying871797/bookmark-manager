@@ -119,11 +119,18 @@ class SyncService {
         WebSocketTransformer.upgrade(request).then((ws) {
           _socket = ws;
           ws.listen(
-            (data) {
-              final message = SyncMessage.fromJson(jsonDecode(data));
-              _messageController.add(message);
-              if (message.type == SyncMessageType.syncBookmarks && message.bookmarks != null) {
-                syncBookmarks(message.bookmarks!);
+            (data) async {
+              try {
+                final message = SyncMessage.fromJson(jsonDecode(data));
+                if (message.type == SyncMessageType.syncBookmarks && message.bookmarks != null) {
+                  await syncBookmarks(message.bookmarks!);
+                }
+                _messageController.add(message);
+              } catch (e) {
+                _messageController.add(SyncMessage(
+                  type: SyncMessageType.error,
+                  error: e.toString(),
+                ));
               }
             },
             onError: (error) {
