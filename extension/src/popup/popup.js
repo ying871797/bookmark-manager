@@ -32,6 +32,20 @@ document.addEventListener('DOMContentLoaded', async () => {
     }, 5000);
   }
   
+  // 显示同步结果
+  function showSyncResult(count) {
+    const row = document.getElementById('syncDetailRow');
+    const detail = document.getElementById('syncDetail');
+    row.style.display = 'flex';
+    if (count > 0) {
+      detail.textContent = '✓ 已同步 ' + count + ' 条';
+      detail.style.color = '#4caf50';
+    } else {
+      detail.textContent = '未找到收藏内容（页面结构可能已变更）';
+      detail.style.color = '#f44336';
+    }
+  }
+  
   // 同步按钮点击事件
   syncBtn.addEventListener('click', async () => {
     syncBtn.disabled = true;
@@ -44,6 +58,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         lastSyncTime.textContent = new Date().toLocaleString('zh-CN');
         connectionStatus.textContent = '已连接';
         connectionStatus.className = 'status-value connected';
+        showSyncResult(response.count);
       } else {
         showError(response?.error || '同步失败，请稍后重试');
       }

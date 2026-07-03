@@ -42,10 +42,15 @@ class HomeScreen extends ConsumerWidget {
         title: const Text('每日推荐'),
         actions: [
           IconButton(
-            icon: const Icon(Icons.sync),
+            icon: const Icon(Icons.refresh),
+            tooltip: '刷新推荐',
             onPressed: () {
+              ref.invalidate(recommendationsProvider);
               ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('正在同步收藏夹...')),
+                const SnackBar(
+                  content: Text('已刷新'),
+                  duration: Duration(seconds: 1),
+                ),
               );
             },
           ),

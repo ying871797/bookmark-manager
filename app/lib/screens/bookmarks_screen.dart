@@ -36,6 +36,13 @@ class BookmarksScreen extends ConsumerWidget {
       appBar: AppBar(
         title: const Text('我的收藏'),
         actions: [
+          IconButton(
+            icon: const Icon(Icons.refresh),
+            tooltip: '刷新',
+            onPressed: () {
+              ref.invalidate(bookmarksProvider);
+            },
+          ),
           PopupMenuButton<Platform?>(
             icon: const Icon(Icons.filter_list),
             onSelected: (platform) {

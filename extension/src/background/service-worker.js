@@ -100,12 +100,16 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         const ws = await connectToApp();
         const bookmarks = await extractFromTab(tab.id, tab.url);
 
+        console.log('[收藏夹同步] 提取到 ' + bookmarks.length + ' 条收藏');
         if (bookmarks.length > 0) {
+          console.log('[收藏夹同步] 首条: ', bookmarks[0]);
           ws.send(JSON.stringify({
             type: 'sync_bookmarks',
             platform: bookmarks[0].platform || 'other',
             bookmarks
           }));
+        } else {
+          console.warn('[收藏夹同步] 未找到匹配的收藏内容，DOM选择器可能已失效');
         }
         ws.close();
         sendResponse({ success: true, count: bookmarks.length });
