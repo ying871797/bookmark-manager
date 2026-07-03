@@ -1,126 +1,147 @@
-// 后台服务脚本 - Manifest V3 service worker
+// 收藏夹同步助手 - Service Worker (Manifest V3)
 
-// 主入口：先试 API，失败则用 DOM 抓取
-// 注意：所有辅助函数定义在此函数内部，否则 chrome.scripting.executeScript 无法序列化它们
+// ===== 注入到页面的采集函数（全部自包含，executeScript 可序列化） =====
+
 async function extractPageBookmarks(platform) {
   const bookmarks = [];
   const now = new Date().toISOString();
-  const path = window.location.pathname;
+  const seenUrls = new Set();
 
-  // 辅助：生成唯一 ID
   function hashUrl(url) {
     let h = 0;
     for (let i = 0; i < url.length; i++) { const c = url.charCodeAt(i); h = ((h << 5) - h) + c; h |= 0; }
     return platform + '_' + Math.abs(h).toString(36);
   }
 
-  // === API 模式：知乎收藏 ===
-  if (platform === 'zhihu') {
-    const match = path.match(/\/collection\/(\d+)/);
-    if (match) {
-      try {
-        const resp = await fetch(`https://www.zhihu.com/api/v4/collections/${match[1]}/items?offset=0&limit=50`, {
-          credentials: 'include'
-        });
-        if (resp.ok) {
-          const json = await resp.json();
-          const apiResult = (json.data || []).map(item => {
-            const content = item.content || item;
-            const title = content.title || content.question?.title || '';
-            const url = content.url || '';
-            return { title, url };
-          }).filter(b => b.title && b.url);
-          if (apiResult.length > 0) {
-            console.log('[收藏夹同步] 通过API获取到', apiResult.length, '条收藏');
-            return apiResult.map(b => ({ id: hashUrl(b.url), title: b.title, url: b.url, description: '', thumbnail: '', platform, createdAt: now }));
-          }
-        }
-      } catch (e) { console.warn('[收藏夹同步] API失败，回退DOM:', e); }
-    }
+  function absUrl(url) {
+    if (!url) return '';
+    if (url.startsWith('http')) return url;
+    if (url.startsWith('//')) return 'https:' + url;
+    if (platform === 'zhihu') return 'https://www.zhihu.com' + url;
+    return 'https://www.bilibili.com' + url;
   }
 
-  // === API 模式：B站收藏 ===
-  if (platform === 'bilibili') {
-    const match = path.match(/\/medialist\/play\/(\d+)/);
-    if (match) {
-      try {
-        const resp = await fetch(`https://api.bilibili.com/x/v2/medialist/resource/list?type=1&biz_id=${match[1]}&ps=50&pn=1`, {
-          credentials: 'include'
-        });
-        if (resp.ok) {
-          const json = await resp.json();
-          if (json.code === 0) {
-            const apiResult = (json.data?.media_list || []).map(item => ({
-              title: item.title || item.original_title || '',
-              url: item.link || `https://www.bilibili.com/video/${item.aid ? 'av' + item.aid : item.bvid}`,
-              author: item.author || item.owner?.name || '',
-              cover: item.cover || item.pic || '',
-              playCount: item.play || 0,
-            })).filter(b => b.title && b.url);
-            if (apiResult.length > 0) {
-              console.log('[收藏夹同步] 通过API获取到', apiResult.length, '条收藏');
-              return apiResult.map(b => ({
-                id: hashUrl(b.url),
-                title: b.title + (b.author ? ' - ' + b.author : ''),
-                url: b.url,
-                description: b.playCount ? '播放量: ' + b.playCount : '',
-                thumbnail: b.cover || '',
-                platform, createdAt: now
-              }));
-            }
-          }
-        }
-      } catch (e) { console.warn('[收藏夹同步] B站API失败，回退DOM:', e); }
-    }
-  }
-
-  // === DOM 抓取模式（通用回退） ===
-  console.log('[收藏夹同步] 使用DOM抓取模式');
-  const seenUrls = new Set();
-
-  function addBookmark(title, url, desc, thumbnail) {
-    if (!title || !url || seenUrls.has(url)) return;
-    seenUrls.add(url);
+  function push(title, url, desc, thumb) {
+    const u = absUrl(url);
+    if (!title || !u || seenUrls.has(u)) return;
+    seenUrls.add(u);
     bookmarks.push({
-      id: hashUrl(url), title: title.trim(), url,
+      id: hashUrl(u), title: title.trim(), url: u,
       description: (desc || '').substring(0, 200),
-      thumbnail: thumbnail || '',
+      thumbnail: thumb || '',
       platform, createdAt: now
     });
   }
 
+  // ===== 知乎：API 全量同步 =====
   if (platform === 'zhihu') {
-    // 找所有 h2.ContentItem-title a
+    try {
+      const meResp = await fetch('https://www.zhihu.com/api/v4/me', { credentials: 'include' });
+      if (!meResp.ok) throw new Error('获取用户信息失败 status=' + meResp.status);
+      const me = await meResp.json();
+      const urlToken = me.url_token;
+      if (!urlToken) throw new Error('无法获取用户 url_token');
+
+      // 获取所有收藏夹（分页）
+      const collections = [];
+      let colOff = 0;
+      while (true) {
+        const r = await fetch(`https://www.zhihu.com/api/v4/members/${urlToken}/favlists?offset=${colOff}&limit=20`, { credentials: 'include' });
+        if (!r.ok) break;
+        const d = await r.json();
+        collections.push(...(d.data || []));
+        if (d.paging?.is_end || collections.length >= 50) break;
+        colOff += 20;
+      }
+      console.log('[收藏夹同步] 知乎: 获取到', collections.length, '个收藏夹');
+
+      // 逐收藏夹获取内容（每夹最多 5 页 = 100 条）
+      for (const col of collections) {
+        let itemOff = 0;
+        for (let pg = 0; pg < 5; pg++) {
+          const r = await fetch(`https://www.zhihu.com/api/v4/collections/${col.id}/items?offset=${itemOff}&limit=20`, { credentials: 'include' });
+          if (!r.ok) break;
+          const d = await r.json();
+          for (const item of (d.data || [])) {
+            const c = item.content || item;
+            const title = c.title || c.question?.title || '';
+            const url = c.url || '';
+            const desc = col.title + (c.excerpt ? ' · ' + c.excerpt : '');
+            push(title, url, desc, '');
+          }
+          if (d.paging?.is_end) break;
+          itemOff += 20;
+        }
+      }
+      console.log('[收藏夹同步] 知乎API共获取', bookmarks.length, '条');
+      if (bookmarks.length > 0) return bookmarks;
+    } catch (e) { console.warn('[收藏夹同步] 知乎API失败，回退DOM:', e); }
+  }
+
+  // ===== B站：API 全量同步 =====
+  if (platform === 'bilibili') {
+    try {
+      let uid = window.__INITIAL_STATE__?.mid;
+      if (!uid) { const m = document.cookie.match(/DedeUserID=(\d+)/); uid = m?.[1]; }
+      if (!uid) throw new Error('无法获取用户UID');
+
+      const folderResp = await fetch(`https://api.bilibili.com/x/v3/fav/folder/created/list?up_mid=${uid}`, { credentials: 'include' });
+      if (!folderResp.ok) throw new Error('获取收藏夹列表失败 status=' + folderResp.status);
+      const fj = await folderResp.json();
+      if (fj.code !== 0) throw new Error('获取收藏夹列表失败: ' + fj.message);
+      const folders = fj.data || [];
+      console.log('[收藏夹同步] B站: 获取到', folders.length, '个收藏夹');
+
+      for (const folder of folders) {
+        for (let pg = 1; pg <= 5; pg++) {
+          const r = await fetch(
+            `https://api.bilibili.com/x/v3/fav/resource/list?media_id=${folder.id}&ps=20&pn=${pg}&platform=web`,
+            { credentials: 'include' }
+          );
+          if (!r.ok) break;
+          const d = await r.json();
+          if (d.code !== 0) break;
+          for (const m of (d.data?.medias || [])) {
+            const title = m.title || '';
+            const url = m.link || (m.bvid ? `https://www.bilibili.com/video/${m.bvid}` : '');
+            const desc = folder.title + (m.intro ? ' · ' + m.intro : '');
+            const author = m.upper?.name || '';
+            push(author ? title + ' - ' + author : title, url, desc, m.cover || '');
+          }
+          if (!d.data?.has_more) break;
+        }
+      }
+      console.log('[收藏夹同步] B站API共获取', bookmarks.length, '条');
+      if (bookmarks.length > 0) return bookmarks;
+    } catch (e) { console.warn('[收藏夹同步] B站API失败，回退DOM:', e); }
+  }
+
+  // ===== DOM 抓取回退 =====
+  console.log('[收藏夹同步] 使用DOM回退模式');
+
+  if (platform === 'zhihu') {
     document.querySelectorAll('h2.ContentItem-title a, .ContentItem-title a').forEach(a => {
-      addBookmark(a.textContent, a.href,
-        a.closest('.ContentItem')?.querySelector('.RichContent-inner, .RichText')?.textContent,
-        a.closest('.ContentItem')?.querySelector('img')?.src);
+      push(a.textContent, a.href);
     });
-    // 找所有包含知乎内容路径的链接
     document.querySelectorAll('a[href*="/question/"], a[href*="/answer/"], a[href*="/p/"], a[href*="/zvideo/"]').forEach(a => {
-      addBookmark(a.textContent || a.title, a.href);
+      push(a.textContent || a.title, a.href);
     });
   } else if (platform === 'bilibili') {
-    // 找所有视频卡片链接
     document.querySelectorAll('a[href*="/video/"], a[href*="/bangumi/"]').forEach(a => {
-      addBookmark(a.title || a.textContent?.trim(), a.href,
-        a.closest('.video-card, .media-list-item')?.textContent?.trim(),
-        a.closest('.video-card, .media-list-item')?.querySelector('img')?.src || a.querySelector('img')?.src);
+      push(a.title || a.textContent?.trim(), a.href);
     });
-    // 找视频卡片标题元素
     document.querySelectorAll('.bili-video-card__title, .video-title').forEach(el => {
       const a = el.tagName === 'A' ? el : el.querySelector('a');
-      if (a && a.href?.includes('/video/')) {
-        addBookmark(a.textContent?.trim() || a.title, a.href);
-      }
+      if (a && a.href?.includes('/video/')) push(a.textContent?.trim() || a.title, a.href);
     });
   }
 
-  console.log('[收藏夹同步] DOM抓取到', bookmarks.length, '条');
+  console.log('[收藏夹同步] DOM回退获取', bookmarks.length, '条');
   return bookmarks;
 }
 
-// 连接Flutter应用
+// ===== 连接 Flutter 应用 =====
+
 function connectToApp(timeout = 3000) {
   return new Promise((resolve, reject) => {
     let ws;
@@ -142,18 +163,29 @@ function detectPlatform(url) {
 
 async function extractFromTab(tabId, url) {
   const platform = detectPlatform(url);
-  if (!platform) throw new Error('请在知乎或B站收藏页面使用此功能');
+  if (!platform) throw new Error('请在知乎或B站页面使用此功能');
 
-  const results = await chrome.scripting.executeScript({
-    target: { tabId },
-    func: extractPageBookmarks,
-    args: [platform],
-  });
-
-  return results?.[0]?.result || [];
+  try {
+    const results = await chrome.scripting.executeScript({
+      target: { tabId },
+      func: extractPageBookmarks,
+      args: [platform],
+      world: 'MAIN',
+    });
+    return results?.[0]?.result || [];
+  } catch (e) {
+    console.warn('[收藏夹同步] world:MAIN 不支持，回退默认注入:', e);
+    const results = await chrome.scripting.executeScript({
+      target: { tabId },
+      func: extractPageBookmarks,
+      args: [platform],
+    });
+    return results?.[0]?.result || [];
+  }
 }
 
-// 监听消息
+// ===== 消息监听 =====
+
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   switch (request.action) {
     case 'checkConnection':
@@ -171,16 +203,13 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         const ws = await connectToApp();
         const bookmarks = await extractFromTab(tab.id, tab.url);
 
-        console.log('[收藏夹同步] 提取到 ' + bookmarks.length + ' 条收藏');
+        console.log('[收藏夹同步] 共提取', bookmarks.length, '条收藏');
         if (bookmarks.length > 0) {
-          console.log('[收藏夹同步] 首条: ', bookmarks[0]);
           ws.send(JSON.stringify({
             type: 'sync_bookmarks',
             platform: bookmarks[0].platform || 'other',
             bookmarks
           }));
-        } else {
-          console.warn('[收藏夹同步] 未找到匹配的收藏内容，DOM选择器可能已失效');
         }
         ws.close();
         sendResponse({ success: true, count: bookmarks.length });

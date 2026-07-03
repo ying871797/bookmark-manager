@@ -5,6 +5,9 @@ document.addEventListener('DOMContentLoaded', async () => {
   const connectionStatus = document.getElementById('connectionStatus');
   const lastSyncTime = document.getElementById('lastSyncTime');
   const errorDiv = document.getElementById('error');
+  const platformName = document.getElementById('platformName');
+  const syncDetail = document.getElementById('syncDetail');
+  const syncDetailRow = document.getElementById('syncDetailRow');
   
   // 检查连接状态
   async function checkConnection() {
@@ -22,6 +25,28 @@ document.addEventListener('DOMContentLoaded', async () => {
       connectionStatus.className = 'status-value disconnected';
     }
   }
+
+  // 检查当前页面平台
+  async function checkPlatform() {
+    try {
+      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+      if (tab?.url?.includes('zhihu.com')) {
+        platformName.textContent = '知乎';
+        syncBtn.disabled = false;
+        syncBtn.title = '';
+      } else if (tab?.url?.includes('bilibili.com')) {
+        platformName.textContent = 'B站';
+        syncBtn.disabled = false;
+        syncBtn.title = '';
+      } else {
+        platformName.textContent = '未检测到';
+        syncBtn.disabled = true;
+        syncBtn.title = '请先打开知乎或B站页面';
+      }
+    } catch (e) {
+      platformName.textContent = '未知';
+    }
+  }
   
   // 显示错误信息
   function showError(message) {
@@ -34,15 +59,16 @@ document.addEventListener('DOMContentLoaded', async () => {
   
   // 显示同步结果
   function showSyncResult(count) {
-    const row = document.getElementById('syncDetailRow');
-    const detail = document.getElementById('syncDetail');
-    row.style.display = 'flex';
+    syncDetailRow.style.display = 'flex';
     if (count > 0) {
-      detail.textContent = '✓ 已同步 ' + count + ' 条';
-      detail.style.color = '#4caf50';
+      syncDetail.textContent = '✓ 已同步 ' + count + ' 条收藏';
+      syncDetail.style.color = '#4caf50';
     } else {
-      detail.textContent = '未找到收藏内容（页面结构可能已变更）';
-      detail.style.color = '#f44336';
+      const platform = platformName.textContent;
+      syncDetail.textContent = platform !== '未检测到'
+        ? '未找到收藏内容（请确认已登录' + platform + '）'
+        : '请在知乎或B站页面使用此功能';
+      syncDetail.style.color = '#f44336';
     }
   }
   
@@ -50,6 +76,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   syncBtn.addEventListener('click', async () => {
     syncBtn.disabled = true;
     syncBtn.textContent = '同步中...';
+    syncDetailRow.style.display = 'none';
     
     try {
       const response = await chrome.runtime.sendMessage({ action: 'startSync' });
@@ -66,10 +93,10 @@ document.addEventListener('DOMContentLoaded', async () => {
       showError('同步失败: ' + e.message);
     } finally {
       syncBtn.disabled = false;
-      syncBtn.textContent = '立即同步';
+      syncBtn.textContent = '同步全部收藏';
     }
   });
   
-  // 初始检查连接状态
-  await checkConnection();
+  // 初始检查
+  await Promise.all([checkConnection(), checkPlatform()]);
 });

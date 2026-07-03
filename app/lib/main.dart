@@ -10,6 +10,22 @@ import 'screens/tags_screen.dart';
 import 'services/sync_service.dart';
 import 'utils/constants.dart';
 
+class SelectedTagId extends Notifier<String?> {
+  @override
+  String? build() => null;
+  void set(String? id) => state = id;
+}
+
+final selectedTagIdProvider = NotifierProvider<SelectedTagId, String?>(SelectedTagId.new);
+
+class CurrentTabIndex extends Notifier<int> {
+  @override
+  int build() => 0;
+  void set(int index) => state = index;
+}
+
+final currentTabIndexProvider = NotifierProvider<CurrentTabIndex, int>(CurrentTabIndex.new);
+
 void main() {
   if (Platform.isWindows || Platform.isLinux || Platform.isMacOS) {
     sqfliteFfiInit();
@@ -35,32 +51,28 @@ class MyApp extends StatelessWidget {
   }
 }
 
-class MainScreen extends StatefulWidget {
+class MainScreen extends ConsumerWidget {
   const MainScreen({super.key});
 
   @override
-  State<MainScreen> createState() => _MainScreenState();
-}
+  Widget build(BuildContext context, WidgetRef ref) {
+    final currentIndex = ref.watch(currentTabIndexProvider);
 
-class _MainScreenState extends State<MainScreen> {
-  int _currentIndex = 0;
+    final screens = [
+      const HomeScreen(),
+      const BookmarksScreen(),
+      const TagsScreen(),
+    ];
 
-  final _screens = [
-    const HomeScreen(),
-    const BookmarksScreen(),
-    const TagsScreen(),
-  ];
-
-  @override
-  Widget build(BuildContext context) {
     return Scaffold(
-      body: _screens[_currentIndex],
+      body: IndexedStack(
+        index: currentIndex,
+        children: screens,
+      ),
       bottomNavigationBar: NavigationBar(
-        selectedIndex: _currentIndex,
+        selectedIndex: currentIndex,
         onDestinationSelected: (index) {
-          setState(() {
-            _currentIndex = index;
-          });
+          ref.read(currentTabIndexProvider.notifier).set(index);
         },
         destinations: const [
           NavigationDestination(
