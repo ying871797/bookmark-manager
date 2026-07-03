@@ -55,37 +55,46 @@ function handleMessage(message) {
 
 // 开始同步
 async function startSync(platforms = ['zhihu', 'bilibili']) {
-  if (syncStatus.isRunning) return;
+  if (syncStatus.isRunning) {
+    throw new Error('同步正在进行中');
+  }
   
   syncStatus.isRunning = true;
   
-  // 获取当前活动标签页
-  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  // 确保WebSocket已连接
+  if (!ws || ws.readyState !== WebSocket.OPEN) {
+    await connectToApp();
+  }
   
-  if (tab) {
+  try {
+    // 获取当前活动标签页
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    
+    if (!tab) {
+      throw new Error('未找到活动标签页');
+    }
+    
     syncStatus.connectedTabId = tab.id;
     
     // 向内容脚本请求数据
-    try {
-      const response = await chrome.tabs.sendMessage(tab.id, { action: 'extractBookmarks' });
-      
-      if (response && response.bookmarks) {
-        // 发送到Flutter应用
-        if (ws && ws.readyState === WebSocket.OPEN) {
-          ws.send(JSON.stringify({
-            type: 'sync_bookmarks',
-            platform: platforms[0],
-            bookmarks: response.bookmarks
-          }));
-        }
-      }
-    } catch (e) {
-      console.error('获取收藏数据失败:', e);
+    const response = await chrome.tabs.sendMessage(tab.id, { action: 'extractBookmarks' });
+    
+    if (response && response.bookmarks && response.bookmarks.length > 0) {
+      // 发送到Flutter应用
+      ws.send(JSON.stringify({
+        type: 'sync_bookmarks',
+        platform: response.bookmarks[0].platform || 'other',
+        bookmarks: response.bookmarks
+      }));
+      syncStatus.lastSyncTime = new Date().toISOString();
     }
+  } catch (e) {
+    console.error('同步失败:', e);
+    syncStatus.isRunning = false;
+    throw e;
   }
   
   syncStatus.isRunning = false;
-  syncStatus.lastSyncTime = new Date().toISOString();
 }
 
 // 停止同步
@@ -94,20 +103,39 @@ function stopSync() {
   syncStatus.connectedTabId = null;
 }
 
-// 监听来自内容脚本的消息
+// 处理来自popup和内容脚本的消息
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
-  if (request.action === 'newBookmarks') {
-    // 转发到Flutter应用
-    if (ws && ws.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify({
-        type: 'sync_bookmarks',
-        platform: request.platform,
-        bookmarks: request.bookmarks
-      }));
-    }
-    sendResponse({ success: true });
+  switch (request.action) {
+    case 'checkConnection':
+      sendResponse({ connected: ws !== null && ws.readyState === WebSocket.OPEN });
+      break;
+
+    case 'startSync':
+      startSync(request.platforms)
+        .then(() => {
+          sendResponse({ success: true });
+        })
+        .catch((e) => {
+          sendResponse({ success: false, error: e.message });
+        });
+      break;
+
+    case 'newBookmarks':
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({
+          type: 'sync_bookmarks',
+          platform: request.platform,
+          bookmarks: request.bookmarks
+        }));
+      }
+      sendResponse({ success: true });
+      break;
+
+    default:
+      sendResponse({ error: '未知请求' });
+      break;
   }
-  return true;
+  return true; // 保持通道打开，支持异步响应
 });
 
 // 扩展安装时初始化
