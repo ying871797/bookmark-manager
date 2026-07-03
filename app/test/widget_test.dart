@@ -1,18 +1,37 @@
-// This is a basic Flutter widget test.
-//
-// To perform an interaction with a widget in your test, use the WidgetTester
-// utility in the flutter_test package. For example, you can send tap and scroll
-// gestures. You can also use WidgetTester to find child widgets in the widget
-// tree, read text, and verify that the values of widget properties are correct.
-
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:bookmark_manager/utils/constants.dart';
 
 import 'package:bookmark_manager/main.dart';
 
-void main() {
-  testWidgets('App shows title', (WidgetTester tester) async {
-    await tester.pumpWidget(const MyApp());
+Future<void> pumpTestApp(WidgetTester tester) async {
+  await tester.pumpWidget(const ProviderScope(child: MyApp()));
+  await tester.pump();
+}
 
-    expect(find.text('收藏夹管理器'), findsOneWidget);
+void main() {
+  testWidgets('App title is set correctly', (WidgetTester tester) async {
+    await pumpTestApp(tester);
+
+    final title = tester.widget<MaterialApp>(find.byType(MaterialApp)).title;
+    expect(title, AppConstants.appName);
+  });
+
+  testWidgets('NavigationBar shows all three destinations', (WidgetTester tester) async {
+    await pumpTestApp(tester);
+
+    final navigationBar = tester.widget<NavigationBar>(find.byType(NavigationBar));
+    expect(navigationBar.destinations.length, 3);
+
+    expect(find.text('推荐'), findsOneWidget);
+    expect(find.text('收藏'), findsOneWidget);
+    expect(find.text('标签'), findsOneWidget);
+  });
+
+  testWidgets('HomeScreen appBar title is rendered', (WidgetTester tester) async {
+    await pumpTestApp(tester);
+
+    expect(find.text('每日推荐'), findsOneWidget);
   });
 }
