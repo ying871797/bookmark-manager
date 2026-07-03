@@ -2,8 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../services/database.dart';
 import '../services/recommendation.dart';
+import '../services/sync_service.dart';
 import '../widgets/bookmark_card.dart';
 import '../models/bookmark.dart';
+
+final syncEventProvider = StreamProvider<SyncMessage>((ref) {
+  return SyncService.instance.messageStream;
+});
 
 final recommendationsProvider = FutureProvider<List<Bookmark>>((ref) async {
   final db = DatabaseService.instance;
@@ -26,6 +31,10 @@ class HomeScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    ref.listen(syncEventProvider, (_, __) {
+      ref.invalidate(recommendationsProvider);
+    });
+
     final recommendationsAsync = ref.watch(recommendationsProvider);
 
     return Scaffold(

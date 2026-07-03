@@ -44,7 +44,7 @@ class SyncMessage {
                     url: b['url'],
                     description: b['description'],
                     thumbnail: b['thumbnail'],
-                    platform: Platform.fromId(json['platform'] ?? 'other'),
+                    platform: Platform.fromId(b['platform'] ?? 'other'),
                   ))
               .toList()
           : null,

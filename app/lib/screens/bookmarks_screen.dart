@@ -4,6 +4,7 @@ import '../services/database.dart';
 import '../widgets/bookmark_card.dart';
 import '../models/bookmark.dart';
 import '../models/platform.dart';
+import 'home_screen.dart';
 
 final bookmarksProvider = FutureProvider<List<Bookmark>>((ref) async {
   return DatabaseService.instance.getAllBookmarks();
@@ -24,6 +25,10 @@ class BookmarksScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    ref.listen(syncEventProvider, (_, __) {
+      ref.invalidate(bookmarksProvider);
+    });
+
     final bookmarksAsync = ref.watch(bookmarksProvider);
     final platformFilter = ref.watch(platformFilterProvider);
 
