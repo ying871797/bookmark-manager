@@ -1,51 +1,122 @@
 // 后台服务脚本 - Manifest V3 service worker
 
-// 此函数会被注入到页面中运行，通过 args 传入 platform
-function extractPageBookmarks(platform) {
+// 主入口：先试 API，失败则用 DOM 抓取
+// 注意：所有辅助函数定义在此函数内部，否则 chrome.scripting.executeScript 无法序列化它们
+async function extractPageBookmarks(platform) {
   const bookmarks = [];
   const now = new Date().toISOString();
+  const path = window.location.pathname;
 
+  // 辅助：生成唯一 ID
   function hashUrl(url) {
     let h = 0;
     for (let i = 0; i < url.length; i++) { const c = url.charCodeAt(i); h = ((h << 5) - h) + c; h |= 0; }
     return platform + '_' + Math.abs(h).toString(36);
   }
 
+  // === API 模式：知乎收藏 ===
   if (platform === 'zhihu') {
-    document.querySelectorAll('.CollectionItem, .List-item').forEach(item => {
-      const titleEl = item.querySelector('.ContentItem-title a, h2 a');
-      const title = titleEl?.textContent?.trim();
-      const url = titleEl?.href;
-      if (!title || !url) return;
-      const descEl = item.querySelector('.RichContent-inner, .content');
-      const imgEl = item.querySelector('img');
-      bookmarks.push({
-        id: hashUrl(url), title, url,
-        description: descEl?.textContent?.trim()?.substring(0, 200) || '',
-        thumbnail: imgEl?.src || '',
-        platform, createdAt: now
-      });
-    });
-  } else if (platform === 'bilibili') {
-    document.querySelectorAll('.small-item, .video-item, .fav-item').forEach(item => {
-      const titleEl = item.querySelector('.title, .video-title, a[title]');
-      const title = titleEl?.textContent?.trim() || titleEl?.getAttribute('title') || '';
-      const linkEl = item.querySelector('a[href*="/video/"], a[href*="/bangumi/"]');
-      const url = linkEl?.href;
-      if (!title || !url) return;
-      const authorEl = item.querySelector('.up-name, .author');
-      const author = authorEl?.textContent?.trim() || '';
-      const imgEl = item.querySelector('img');
-      const playEl = item.querySelector('.play-text, .view-text');
-      bookmarks.push({
-        id: hashUrl(url),
-        title: author ? title + ' - ' + author : title, url,
-        description: playEl ? '播放量: ' + (playEl.textContent?.trim() || '') : '',
-        thumbnail: imgEl?.src || '',
-        platform, createdAt: now
-      });
+    const match = path.match(/\/collection\/(\d+)/);
+    if (match) {
+      try {
+        const resp = await fetch(`https://www.zhihu.com/api/v4/collections/${match[1]}/items?offset=0&limit=50`, {
+          credentials: 'include'
+        });
+        if (resp.ok) {
+          const json = await resp.json();
+          const apiResult = (json.data || []).map(item => {
+            const content = item.content || item;
+            const title = content.title || content.question?.title || '';
+            const url = content.url || '';
+            return { title, url };
+          }).filter(b => b.title && b.url);
+          if (apiResult.length > 0) {
+            console.log('[收藏夹同步] 通过API获取到', apiResult.length, '条收藏');
+            return apiResult.map(b => ({ id: hashUrl(b.url), title: b.title, url: b.url, description: '', thumbnail: '', platform, createdAt: now }));
+          }
+        }
+      } catch (e) { console.warn('[收藏夹同步] API失败，回退DOM:', e); }
+    }
+  }
+
+  // === API 模式：B站收藏 ===
+  if (platform === 'bilibili') {
+    const match = path.match(/\/medialist\/play\/(\d+)/);
+    if (match) {
+      try {
+        const resp = await fetch(`https://api.bilibili.com/x/v2/medialist/resource/list?type=1&biz_id=${match[1]}&ps=50&pn=1`, {
+          credentials: 'include'
+        });
+        if (resp.ok) {
+          const json = await resp.json();
+          if (json.code === 0) {
+            const apiResult = (json.data?.media_list || []).map(item => ({
+              title: item.title || item.original_title || '',
+              url: item.link || `https://www.bilibili.com/video/${item.aid ? 'av' + item.aid : item.bvid}`,
+              author: item.author || item.owner?.name || '',
+              cover: item.cover || item.pic || '',
+              playCount: item.play || 0,
+            })).filter(b => b.title && b.url);
+            if (apiResult.length > 0) {
+              console.log('[收藏夹同步] 通过API获取到', apiResult.length, '条收藏');
+              return apiResult.map(b => ({
+                id: hashUrl(b.url),
+                title: b.title + (b.author ? ' - ' + b.author : ''),
+                url: b.url,
+                description: b.playCount ? '播放量: ' + b.playCount : '',
+                thumbnail: b.cover || '',
+                platform, createdAt: now
+              }));
+            }
+          }
+        }
+      } catch (e) { console.warn('[收藏夹同步] B站API失败，回退DOM:', e); }
+    }
+  }
+
+  // === DOM 抓取模式（通用回退） ===
+  console.log('[收藏夹同步] 使用DOM抓取模式');
+  const seenUrls = new Set();
+
+  function addBookmark(title, url, desc, thumbnail) {
+    if (!title || !url || seenUrls.has(url)) return;
+    seenUrls.add(url);
+    bookmarks.push({
+      id: hashUrl(url), title: title.trim(), url,
+      description: (desc || '').substring(0, 200),
+      thumbnail: thumbnail || '',
+      platform, createdAt: now
     });
   }
+
+  if (platform === 'zhihu') {
+    // 找所有 h2.ContentItem-title a
+    document.querySelectorAll('h2.ContentItem-title a, .ContentItem-title a').forEach(a => {
+      addBookmark(a.textContent, a.href,
+        a.closest('.ContentItem')?.querySelector('.RichContent-inner, .RichText')?.textContent,
+        a.closest('.ContentItem')?.querySelector('img')?.src);
+    });
+    // 找所有包含知乎内容路径的链接
+    document.querySelectorAll('a[href*="/question/"], a[href*="/answer/"], a[href*="/p/"], a[href*="/zvideo/"]').forEach(a => {
+      addBookmark(a.textContent || a.title, a.href);
+    });
+  } else if (platform === 'bilibili') {
+    // 找所有视频卡片链接
+    document.querySelectorAll('a[href*="/video/"], a[href*="/bangumi/"]').forEach(a => {
+      addBookmark(a.title || a.textContent?.trim(), a.href,
+        a.closest('.video-card, .media-list-item')?.textContent?.trim(),
+        a.closest('.video-card, .media-list-item')?.querySelector('img')?.src || a.querySelector('img')?.src);
+    });
+    // 找视频卡片标题元素
+    document.querySelectorAll('.bili-video-card__title, .video-title').forEach(el => {
+      const a = el.tagName === 'A' ? el : el.querySelector('a');
+      if (a && a.href?.includes('/video/')) {
+        addBookmark(a.textContent?.trim() || a.title, a.href);
+      }
+    });
+  }
+
+  console.log('[收藏夹同步] DOM抓取到', bookmarks.length, '条');
   return bookmarks;
 }
 
