@@ -9,7 +9,15 @@ final bookmarksProvider = FutureProvider<List<Bookmark>>((ref) async {
   return DatabaseService.instance.getAllBookmarks();
 });
 
-final platformFilterProvider = StateProvider<Platform?>((ref) => null);
+class PlatformFilter extends Notifier<Platform?> {
+  @override
+  Platform? build() => null;
+
+  void set(Platform? platform) => state = platform;
+}
+
+final platformFilterProvider =
+    NotifierProvider<PlatformFilter, Platform?>(PlatformFilter.new);
 
 class BookmarksScreen extends ConsumerWidget {
   const BookmarksScreen({super.key});
@@ -26,7 +34,7 @@ class BookmarksScreen extends ConsumerWidget {
           PopupMenuButton<Platform?>(
             icon: const Icon(Icons.filter_list),
             onSelected: (platform) {
-              ref.read(platformFilterProvider.notifier).state = platform;
+              ref.read(platformFilterProvider.notifier).set(platform);
             },
             itemBuilder: (context) => [
               const PopupMenuItem(
