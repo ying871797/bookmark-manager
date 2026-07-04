@@ -16,6 +16,8 @@ dependencies:
   web_socket_channel: ^3.0.3
   intl: ^0.20.2
   uuid: ^4.0.0
+  url_launcher: ^6.2.0
+  shimmer: ^3.0.0
 
 dev_dependencies:
   flutter_test:

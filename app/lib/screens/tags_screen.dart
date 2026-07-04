@@ -4,6 +4,7 @@ import 'package:uuid/uuid.dart';
 import '../services/database.dart';
 import '../models/tag.dart';
 import '../widgets/tag_chip.dart';
+import '../widgets/skeletons.dart';
 import '../main.dart';
 
 final tagsProvider = FutureProvider<List<Tag>>((ref) async {
@@ -208,9 +209,24 @@ class _TagsScreenState extends ConsumerState<TagsScreen> {
             ),
           );
         },
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (error, stack) => Center(
-          child: Text('加载失败: $error'),
+        loading: () => const TagListSkeleton(),
+        error: (e, _) => Center(
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              const Icon(Icons.error_outline, size: 48, color: Colors.grey),
+              const SizedBox(height: 12),
+              Text('加载失败', style: TextStyle(fontSize: 16, color: Colors.grey[600])),
+              const SizedBox(height: 4),
+              Text('$e', style: TextStyle(fontSize: 13, color: Colors.grey[400]), textAlign: TextAlign.center),
+              const SizedBox(height: 16),
+              FilledButton.icon(
+                icon: const Icon(Icons.refresh, size: 18),
+                label: const Text('重试'),
+                onPressed: () { ref.invalidate(tagsProvider); ref.invalidate(bookmarksByTagProvider); },
+              ),
+            ],
+          ),
         ),
       ),
       floatingActionButton: FloatingActionButton(

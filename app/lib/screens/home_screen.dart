@@ -1,14 +1,12 @@
-import 'package:flutter/material.dart';
+﻿import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../services/database.dart';
 import '../services/recommendation.dart';
-import '../services/sync_service.dart';
+import '../utils/providers.dart';
 import '../widgets/bookmark_card.dart';
+import '../widgets/skeletons.dart';
 import '../models/bookmark.dart';
-
-final syncEventProvider = StreamProvider<SyncMessage>((ref) {
-  return SyncService.instance.messageStream;
-});
+import 'bookmark_detail_screen.dart';
 
 final recommendationsProvider = FutureProvider<List<Bookmark>>((ref) async {
   final db = DatabaseService.instance;
@@ -36,6 +34,7 @@ class HomeScreen extends ConsumerWidget {
     });
 
     final recommendationsAsync = ref.watch(recommendationsProvider);
+    final tagNamesAsync = ref.watch(tagNamesProvider);
 
     return Scaffold(
       appBar: AppBar(
@@ -65,15 +64,9 @@ class HomeScreen extends ConsumerWidget {
                 children: [
                   Icon(Icons.bookmark_border, size: 64, color: Colors.grey),
                   SizedBox(height: 16),
-                  Text(
-                    '暂无推荐',
-                    style: TextStyle(fontSize: 18, color: Colors.grey),
-                  ),
+                  Text('暂无推荐', style: TextStyle(fontSize: 18, color: Colors.grey)),
                   SizedBox(height: 8),
-                  Text(
-                    '同步收藏夹后，这里会显示每日推荐',
-                    style: TextStyle(fontSize: 14, color: Colors.grey),
-                  ),
+                  Text('同步收藏夹后，这里会显示每日推荐', style: TextStyle(fontSize: 14, color: Colors.grey)),
                 ],
               ),
             );
@@ -86,9 +79,21 @@ class HomeScreen extends ConsumerWidget {
               final bookmark = bookmarks[index];
               return BookmarkCard(
                 bookmark: bookmark,
+                tagNames: tagNamesAsync.asData?.value ?? {},
                 onTap: () async {
                   await DatabaseService.instance.markAsRead(bookmark.id);
                   ref.invalidate(recommendationsProvider);
+                  if (context.mounted) {
+                    final result = await Navigator.push<bool>(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => BookmarkDetailScreen(bookmark: bookmark),
+                      ),
+                    );
+                    if (result == true) {
+                      ref.invalidate(recommendationsProvider);
+                    }
+                  }
                 },
                 onFavoriteToggle: () async {
                   await DatabaseService.instance.toggleFavorite(bookmark.id);
@@ -98,9 +103,29 @@ class HomeScreen extends ConsumerWidget {
             },
           );
         },
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (error, stack) => Center(
-          child: Text('加载失败: $error'),
+        loading: () => const BookmarkListSkeleton(itemCount: 5),
+        error: (e, _) => Center(
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              const Icon(Icons.error_outline, size: 48, color: Colors.grey),
+              const SizedBox(height: 12),
+              Text('加载失败',
+                style: TextStyle(fontSize: 16, color: Colors.grey[600]),
+              ),
+              const SizedBox(height: 4),
+              Text('$e',
+                style: TextStyle(fontSize: 13, color: Colors.grey[400]),
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 16),
+              FilledButton.icon(
+                icon: const Icon(Icons.refresh, size: 18),
+                label: const Text('重试'),
+                onPressed: () => ref.invalidate(recommendationsProvider),
+              ),
+            ],
+          ),
         ),
       ),
     );

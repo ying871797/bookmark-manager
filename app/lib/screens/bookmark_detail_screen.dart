@@ -5,12 +5,11 @@ import '../services/database.dart';
 import '../models/bookmark.dart';
 import '../models/platform.dart';
 import '../models/tag.dart';
+import '../widgets/skeletons.dart';
 
 class BookmarkDetailScreen extends ConsumerStatefulWidget {
   final Bookmark bookmark;
-
   const BookmarkDetailScreen({super.key, required this.bookmark});
-
   @override
   ConsumerState<BookmarkDetailScreen> createState() => _BookmarkDetailScreenState();
 }
@@ -18,6 +17,7 @@ class BookmarkDetailScreen extends ConsumerStatefulWidget {
 class _BookmarkDetailScreenState extends ConsumerState<BookmarkDetailScreen> {
   late Bookmark _bookmark;
   List<Tag> _tags = [];
+  bool _tagsLoading = true;
 
   @override
   void initState() {
@@ -28,36 +28,24 @@ class _BookmarkDetailScreenState extends ConsumerState<BookmarkDetailScreen> {
 
   Future<void> _loadTags() async {
     final tags = await DatabaseService.instance.getAllTags();
-    if (mounted) {
-      setState(() {
-        _tags = tags;
-      });
-    }
+    if (mounted) setState(() { _tags = tags; _tagsLoading = false; });
   }
 
   Color _getPlatformColor(Platform platform) {
     switch (platform) {
-      case Platform.zhihu:
-        return const Color(0xFF0084FF);
-      case Platform.bilibili:
-        return const Color(0xFFFB7299);
-      case Platform.browser:
-        return const Color(0xFFFF9800);
-      default:
-        return Colors.grey;
+      case Platform.zhihu: return const Color(0xFF0084FF);
+      case Platform.bilibili: return const Color(0xFFFB7299);
+      case Platform.browser: return const Color(0xFFFF9800);
+      default: return Colors.grey;
     }
   }
 
   IconData _getPlatformIcon(Platform platform) {
     switch (platform) {
-      case Platform.zhihu:
-        return Icons.question_answer;
-      case Platform.bilibili:
-        return Icons.play_circle_fill;
-      case Platform.browser:
-        return Icons.language;
-      default:
-        return Icons.bookmark;
+      case Platform.zhihu: return Icons.question_answer;
+      case Platform.bilibili: return Icons.play_circle_fill;
+      case Platform.browser: return Icons.language;
+      default: return Icons.bookmark;
     }
   }
 
@@ -65,61 +53,40 @@ class _BookmarkDetailScreenState extends ConsumerState<BookmarkDetailScreen> {
     final uri = Uri.parse(_bookmark.url);
     if (await canLaunchUrl(uri)) {
       await launchUrl(uri, mode: LaunchMode.externalApplication);
-    } else {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Œﬁ∑®¥Úø™¡¥Ω”')),
-        );
-      }
+    } else if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Êó†Ê≥ïÊâìÂºÄÈìæÊé•')));
     }
   }
 
   Future<void> _toggleFavorite() async {
     await DatabaseService.instance.toggleFavorite(_bookmark.id);
     final updated = await DatabaseService.instance.getBookmark(_bookmark.id);
-    if (updated != null && mounted) {
-      setState(() => _bookmark = updated);
-    }
+    if (updated != null && mounted) setState(() => _bookmark = updated);
   }
 
   Future<void> _toggleRead() async {
     if (_bookmark.isRead) {
       final db = await DatabaseService.instance.database;
-      await db.update(
-        'bookmarks',
-        {'is_read': 0, 'last_read_at': null},
-        where: 'id = ?',
-        whereArgs: [_bookmark.id],
-      );
+      await db.update('bookmarks', {'is_read': 0, 'last_read_at': null}, where: 'id = ?', whereArgs: [_bookmark.id]);
     } else {
       await DatabaseService.instance.markAsRead(_bookmark.id);
     }
     final updated = await DatabaseService.instance.getBookmark(_bookmark.id);
-    if (updated != null && mounted) {
-      setState(() => _bookmark = updated);
-    }
+    if (updated != null && mounted) setState(() => _bookmark = updated);
   }
 
   Future<void> _delete() async {
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('»∑»œ…æ≥˝'),
-        content: Text('»∑∂®“™…æ≥˝°∏${_bookmark.title}°π¬£ø'),
+      builder: (ctx) => AlertDialog(
+        title: const Text('Á°ÆËÆ§Âà†Èô§'),
+        content: Text('Á°ÆÂÆöË¶ÅÂà†Èô§„Äå${_bookmark.title}„ÄçÂêóÔºü'),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('»°œ˚'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            style: FilledButton.styleFrom(backgroundColor: Colors.red),
-            child: const Text('…æ≥˝'),
-          ),
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('ÂèñÊ∂à')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), style: FilledButton.styleFrom(backgroundColor: Colors.red), child: const Text('Âà†Èô§')),
         ],
       ),
     );
-
     if (confirmed == true) {
       await DatabaseService.instance.deleteBookmark(_bookmark.id);
       if (mounted) Navigator.pop(context, true);
@@ -130,193 +97,95 @@ class _BookmarkDetailScreenState extends ConsumerState<BookmarkDetailScreen> {
     final selectedIds = List<String>.from(_bookmark.tagIds);
     final result = await showDialog<List<String>>(
       context: context,
-      builder: (context) => _TagPickerDialog(
-        allTags: _tags,
-        selectedIds: selectedIds,
-      ),
+      builder: (ctx) => _TagPickerDialog(allTags: _tags, selectedIds: selectedIds),
     );
-
     if (result != null) {
       final db = await DatabaseService.instance.database;
-      await db.update(
-        'bookmarks',
-        {'tag_ids': result.join(',')},
-        where: 'id = ?',
-        whereArgs: [_bookmark.id],
-      );
+      await db.update('bookmarks', {'tag_ids': result.join(',')}, where: 'id = ?', whereArgs: [_bookmark.id]);
       final updated = await DatabaseService.instance.getBookmark(_bookmark.id);
-      if (updated != null && mounted) {
-        setState(() => _bookmark = updated);
-      }
+      if (updated != null && mounted) setState(() => _bookmark = updated);
     }
   }
 
-  String _formatDateTime(DateTime dt) {
-    return '${dt.year}/${dt.month}/${dt.day} ${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
-  }
+  String _fmt(DateTime dt) => '${dt.year}/${dt.month}/${dt.day} ${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
 
   @override
   Widget build(BuildContext context) {
-    final platformColor = _getPlatformColor(_bookmark.platform);
+    final pc = _getPlatformColor(_bookmark.platform);
     final tagMap = {for (final t in _tags) t.id: t};
-
     return Scaffold(
       appBar: AppBar(
-        title: const Text(' È«©œÍ«È'),
+        title: const Text('‰π¶Á≠æËØ¶ÊÉÖ'),
         actions: [
           IconButton(
-            icon: Icon(
-              _bookmark.isFavorite ? Icons.favorite : Icons.favorite_border,
-              color: _bookmark.isFavorite ? Colors.red : null,
-            ),
-            tooltip: _bookmark.isFavorite ? '»°œ˚ ’≤ÿ' : ' ’≤ÿ',
+            icon: Icon(_bookmark.isFavorite ? Icons.favorite : Icons.favorite_border, color: _bookmark.isFavorite ? Colors.red : null),
+            tooltip: _bookmark.isFavorite ? 'ÂèñÊ∂àÊî∂Ëóè' : 'Êî∂Ëóè',
             onPressed: _toggleFavorite,
           ),
-          IconButton(
-            icon: const Icon(Icons.delete_outline),
-            tooltip: '…æ≥˝',
-            onPressed: _delete,
-          ),
+          IconButton(icon: const Icon(Icons.delete_outline), tooltip: 'Âà†Èô§', onPressed: _delete),
         ],
       ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-              decoration: BoxDecoration(
-                color: platformColor.withOpacity(0.1),
-                borderRadius: BorderRadius.circular(6),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(_getPlatformIcon(_bookmark.platform), size: 16, color: platformColor),
-                  const SizedBox(width: 6),
-                  Text(
-                    _bookmark.platform.displayName,
-                    style: TextStyle(color: platformColor, fontWeight: FontWeight.w500),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 16),
-            Text(
-              _bookmark.title,
-              style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
-            ),
-            if (_bookmark.description != null && _bookmark.description!.isNotEmpty) ...[
-              const SizedBox(height: 12),
-              Text(
-                _bookmark.description!,
-                style: TextStyle(fontSize: 16, color: Colors.grey[700], height: 1.5),
-              ),
-            ],
-            const SizedBox(height: 24),
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text('¡¥Ω”', style: TextStyle(fontSize: 13, color: Colors.grey)),
-                    const SizedBox(height: 4),
-                    InkWell(
-                      onTap: _openInBrowser,
-                      child: Text(
-                        _bookmark.url,
-                        style: const TextStyle(color: Colors.blue, fontSize: 14),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+            decoration: BoxDecoration(color: pc.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(6)),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              Icon(_getPlatformIcon(_bookmark.platform), size: 16, color: pc),
+              const SizedBox(width: 6),
+              Text(_bookmark.platform.displayName, style: TextStyle(color: pc, fontWeight: FontWeight.w500)),
+            ]),
+          ),
+          const SizedBox(height: 16),
+          Text(_bookmark.title, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
+          if (_bookmark.description != null && _bookmark.description!.isNotEmpty) ...[
             const SizedBox(height: 12),
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text('±Í«©', style: TextStyle(fontSize: 13, color: Colors.grey)),
-                    const SizedBox(height: 8),
-                    if (_bookmark.tagIds.isEmpty)
-                      Text('‘›Œﬁ±Í«©', style: TextStyle(color: Colors.grey[400]))
-                    else
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 4,
-                        children: _bookmark.tagIds.map((id) {
-                          final tag = tagMap[id];
-                          final color = tag != null
-                              ? Color(int.parse(tag.color.replaceFirst('#', '0xFF')))
-                              : Colors.blue;
-                          return Chip(
-                            label: Text(tag?.name ?? id, style: const TextStyle(fontSize: 12)),
-                            backgroundColor: color.withOpacity(0.1),
-                            side: BorderSide.none,
-                            visualDensity: VisualDensity.compact,
-                          );
-                        }).toList(),
-                      ),
-                    const SizedBox(height: 8),
-                    Align(
-                      alignment: Alignment.centerRight,
-                      child: TextButton.icon(
-                        icon: const Icon(Icons.edit, size: 16),
-                        label: const Text('±‡º≠±Í«©'),
-                        onPressed: _showTagEditor,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(height: 12),
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text('–≈œ¢', style: TextStyle(fontSize: 13, color: Colors.grey)),
-                    const SizedBox(height: 8),
-                    _infoRow('¥¥Ω® ±º‰', _formatDateTime(_bookmark.createdAt)),
-                    if (_bookmark.lastReadAt != null)
-                      _infoRow('◊Ó∫Û‘ƒ∂¡', _formatDateTime(_bookmark.lastReadAt!)),
-                    _infoRow('◊¥Ã¨', _bookmark.isRead ? '“—∂¡' : 'Œ¥∂¡'),
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(height: 24),
-            Row(
-              children: [
-                Expanded(
-                  child: FilledButton.icon(
-                    icon: Icon(_bookmark.isRead ? Icons.visibility_off : Icons.visibility),
-                    label: Text(_bookmark.isRead ? '±Íº«Œ¥∂¡' : '±Íº«“—∂¡'),
-                    onPressed: _toggleRead,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: OutlinedButton.icon(
-                    icon: const Icon(Icons.open_in_new),
-                    label: const Text('‘⁄‰Ø¿¿∆˜¥Úø™'),
-                    onPressed: _openInBrowser,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 32),
+            Text(_bookmark.description!, style: TextStyle(fontSize: 16, color: Colors.grey[700], height: 1.5)),
           ],
-        ),
+          const SizedBox(height: 24),
+          Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('ÈìæÊé•', style: TextStyle(fontSize: 13, color: Colors.grey)),
+            const SizedBox(height: 4),
+            InkWell(onTap: _openInBrowser, child: Text(_bookmark.url, style: const TextStyle(color: Colors.blue, fontSize: 14), maxLines: 2, overflow: TextOverflow.ellipsis)),
+          ]))),
+          const SizedBox(height: 12),
+          Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('Ê†áÁ≠æ', style: TextStyle(fontSize: 13, color: Colors.grey)),
+            const SizedBox(height: 8),
+            AnimatedSwitcher(
+              duration: const Duration(milliseconds: 300),
+              child: _tagsLoading
+                ? const DetailTagSkeleton()
+                : _bookmark.tagIds.isEmpty
+                    ? Text('ÊöÇÊó†Ê†áÁ≠æ', key: const ValueKey('empty'), style: TextStyle(color: Colors.grey[400]))
+                    : Column(crossAxisAlignment: CrossAxisAlignment.start, key: const ValueKey('tags'), children: [
+                        Wrap(spacing: 8, runSpacing: 4, children: _bookmark.tagIds.map((id) {
+                          final tag = tagMap[id];
+                          final color = tag != null ? Color(int.parse(tag.color.replaceFirst('#', '0xFF'))) : Colors.blue;
+                          return Chip(label: Text(tag?.name ?? id, style: const TextStyle(fontSize: 12)), backgroundColor: color.withValues(alpha: 0.1), side: BorderSide.none, visualDensity: VisualDensity.compact);
+                        }).toList()),
+                        const SizedBox(height: 8),
+                        Align(alignment: Alignment.centerRight, child: TextButton.icon(icon: const Icon(Icons.edit, size: 16), label: const Text('ÁºñËæëÊ†áÁ≠æ'), onPressed: _showTagEditor)),
+                      ]),
+            ),
+          ]))),
+          const SizedBox(height: 12),
+          Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('‰ø°ÊÅØ', style: TextStyle(fontSize: 13, color: Colors.grey)),
+            const SizedBox(height: 8),
+            _infoRow('ÂàõÂª∫Êó∂Èó¥', _fmt(_bookmark.createdAt)),
+            if (_bookmark.lastReadAt != null) _infoRow('ÊúÄÂêéÈòÖËØª', _fmt(_bookmark.lastReadAt!)),
+            _infoRow('Áä∂ÊÄÅ', _bookmark.isRead ? 'Â∑≤ËØª' : 'Êú™ËØª'),
+          ]))),
+          const SizedBox(height: 24),
+          Row(children: [
+            Expanded(child: FilledButton.icon(icon: Icon(_bookmark.isRead ? Icons.visibility_off : Icons.visibility), label: Text(_bookmark.isRead ? 'Ê†áËÆ∞Êú™ËØª' : 'Ê†áËÆ∞Â∑≤ËØª'), onPressed: _toggleRead)),
+            const SizedBox(width: 12),
+            Expanded(child: OutlinedButton.icon(icon: const Icon(Icons.open_in_new), label: const Text('Âú®ÊµèËßàÂô®ÊâìÂºÄ'), onPressed: _openInBrowser)),
+          ]),
+          const SizedBox(height: 32),
+        ]),
       ),
     );
   }
@@ -324,13 +193,10 @@ class _BookmarkDetailScreenState extends ConsumerState<BookmarkDetailScreen> {
   Widget _infoRow(String label, String value) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Text(label, style: TextStyle(color: Colors.grey[600])),
-          Text(value, style: const TextStyle(fontWeight: FontWeight.w500)),
-        ],
-      ),
+      child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+        Text(label, style: TextStyle(color: Colors.grey[600])),
+        Text(value, style: const TextStyle(fontWeight: FontWeight.w500)),
+      ]),
     );
   }
 }
@@ -338,65 +204,38 @@ class _BookmarkDetailScreenState extends ConsumerState<BookmarkDetailScreen> {
 class _TagPickerDialog extends StatefulWidget {
   final List<Tag> allTags;
   final List<String> selectedIds;
-
   const _TagPickerDialog({required this.allTags, required this.selectedIds});
-
   @override
   State<_TagPickerDialog> createState() => _TagPickerDialogState();
 }
 
 class _TagPickerDialogState extends State<_TagPickerDialog> {
   late List<String> _selectedIds;
-
   @override
-  void initState() {
-    super.initState();
-    _selectedIds = List.from(widget.selectedIds);
-  }
+  void initState() { super.initState(); _selectedIds = List.from(widget.selectedIds); }
 
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: const Text('±‡º≠±Í«©'),
+      title: const Text('ÁºñËæëÊ†áÁ≠æ'),
       content: SizedBox(
         width: double.maxFinite,
         child: widget.allTags.isEmpty
-            ? const Text('‘›Œﬁø…”√±Í«©£¨«Îœ»‘⁄±Í«©“≥¥¥Ω®')
-            : ListView(
-                shrinkWrap: true,
-                children: widget.allTags.map((tag) {
-                  final isSelected = _selectedIds.contains(tag.id);
-                  final color = Color(int.parse(tag.color.replaceFirst('#', '0xFF')));
-                  return CheckboxListTile(
-                    value: isSelected,
-                    title: Text(tag.name),
-                    secondary: Container(
-                      width: 12,
-                      height: 12,
-                      decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-                    ),
-                    onChanged: (checked) {
-                      setState(() {
-                        if (checked == true) {
-                          _selectedIds.add(tag.id);
-                        } else {
-                          _selectedIds.remove(tag.id);
-                        }
-                      });
-                    },
-                  );
-                }).toList(),
-              ),
+            ? const Text('ÊöÇÊó†ÂèØÁî®Ê†áÁ≠æÔºåËØ∑ÂÖàÂú®Ê†áÁ≠æÈ°µÂàõÂª∫')
+            : ListView(shrinkWrap: true, children: widget.allTags.map((tag) {
+                final isSelected = _selectedIds.contains(tag.id);
+                final color = Color(int.parse(tag.color.replaceFirst('#', '0xFF')));
+                return CheckboxListTile(
+                  value: isSelected,
+                  title: Text(tag.name),
+                  secondary: Container(width: 12, height: 12, decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
+                  onChanged: (checked) { setState(() { if (checked == true) { _selectedIds.add(tag.id); } else { _selectedIds.remove(tag.id); } }); },
+                );
+              }).toList()),
       ),
       actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('»°œ˚'),
-        ),
-        FilledButton(
-          onPressed: () => Navigator.pop(context, _selectedIds),
-          child: const Text('±£¥Ê'),
-        ),
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('ÂèñÊ∂à')),
+        FilledButton(onPressed: () => Navigator.pop(context, _selectedIds), child: const Text('‰øùÂ≠ò')),
       ],
     );
   }
